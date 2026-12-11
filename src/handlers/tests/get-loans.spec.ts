@@ -37,7 +37,8 @@ describe('get-loans handler', () => {
 
     expect(response.statusCode).to.equal(200);
     expect(JSON.parse(response.body)).to.deep.equal([
-      { loanId: 'loan-1', bookId: 'book-1', userId: 'user-123', checkedOutAt: '2026-01-01T00:00:00.000Z' }
+      // status defaults to ACTIVE for a legacy row with no stored status
+      { loanId: 'loan-1', bookId: 'book-1', userId: 'user-123', checkedOutAt: '2026-01-01T00:00:00.000Z', status: 'ACTIVE' }
     ]);
     const call = ddbMock.commandCalls(QueryCommand)[0];
     expect(call.args[0].input.IndexName).to.equal('userId-index');

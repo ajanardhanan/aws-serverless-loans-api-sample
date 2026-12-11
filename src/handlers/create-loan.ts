@@ -99,7 +99,8 @@ async function handler(event: any, deps?: { booksClient?: BooksClient }): Promis
         loanId: { S: loanId },
         bookId: { S: bookId },
         userId: { S: userId },
-        checkedOutAt: { S: checkedOutAt }
+        checkedOutAt: { S: checkedOutAt },
+        status: { S: 'ACTIVE' }
       },
       ConditionExpression: 'attribute_not_exists(loanId)'
     }));

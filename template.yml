@@ -21,6 +21,15 @@ Parameters:
     Description: >-
       ARN of the shared Cognito user pool used to authorize borrowers. Must be the
       same pool that books-api uses so JWT 'sub' claims identify the same users.
+  QuarantineEventBusName:
+    Type: String
+    Description: >-
+      Name of the shared EventBridge bus that carries book.quarantine.v1 domain
+      events. The bus and its consumer rule are owned by books-api (consumer-first,
+      RFC-2026-022 §4); this service only emits to it.
+  QuarantineEventBusArn:
+    Type: String
+    Description: ARN of the shared quarantine EventBridge bus (for the scoped PutEvents policy).
 
 Globals:
   Api:
@@ -132,6 +141,43 @@ Resources:
           Properties:
             Path: /loans/{userId}
             Method: get
+            RestApiId:
+              Ref: LoansApi
+
+  ReturnLoan:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Format: cjs
+        Minify: true
+        Target: "es2020"
+        Sourcemap: false
+        EntryPoints:
+          - return-loan.ts
+    Properties:
+      FunctionName: !Sub '${Stage}-loans-return'
+      CodeUri: src/handlers/
+      Handler: return-loan.handler
+      Environment:
+        Variables:
+          TABLE: !Ref LoansTable
+          EVENT_BUS_NAME: !Ref QuarantineEventBusName
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref LoansTable
+        - Version: '2012-10-17'
+          Statement:
+            - Effect: Allow
+              Action:
+                - events:PutEvents
+              Resource: !Ref QuarantineEventBusArn
+      Events:
+        ApiEvent:
+          Type: Api
+          Properties:
+            Path: /loans/{loanId}/return
+            Method: patch
             RestApiId:
               Ref: LoansApi
 
