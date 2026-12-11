@@ -59,7 +59,10 @@ async function handler(event: any): Promise<APIGatewayProxyResult> {
       loanId: item['loanId'].S,
       bookId: item['bookId'].S,
       userId: item['userId'].S,
-      checkedOutAt: item['checkedOutAt'].S
+      checkedOutAt: item['checkedOutAt'].S,
+      status: item['status']?.S ?? 'ACTIVE',
+      dueDate: item['dueDate']?.S,
+      returnedAt: item['returnedAt']?.S
     })) ?? [];
 
     return json(200, loans);
