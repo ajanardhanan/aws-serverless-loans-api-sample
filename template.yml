@@ -1,0 +1,180 @@
+# Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
+# SPDX-License-Identifier: MIT-0
+
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: 'AWS::Serverless-2016-10-31'
+
+Parameters:
+  Stage:
+    Type: String
+    Description: Stage to deploy resources to
+    AllowedValues:
+      - staging
+      - production
+  BooksApiBaseUrl:
+    Type: String
+    Description: >-
+      Base URL of the Books API (provider), including stage and trailing slash,
+      e.g. https://abc123.execute-api.us-east-1.amazonaws.com/staging/
+  CognitoUserPoolArn:
+    Type: String
+    Description: >-
+      ARN of the shared Cognito user pool used to authorize borrowers. Must be the
+      same pool that books-api uses so JWT 'sub' claims identify the same users.
+
+Globals:
+  Api:
+    OpenApiVersion: 3.0.1 # to avoid default stage creation
+  Function:
+    Runtime: nodejs24.x
+    MemorySize: 512
+    Timeout: 10
+    Tracing: Active
+    Tags:
+      project: my-project
+      environment: !Ref Stage
+
+Resources:
+
+  ApiGwAccountConfig:
+    Type: "AWS::ApiGateway::Account"
+    Properties:
+      CloudWatchRoleArn: !GetAtt "ApiGatewayLoggingRole.Arn"
+
+  ApiGatewayLoggingRole:
+    Type: "AWS::IAM::Role"
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - "apigateway.amazonaws.com"
+            Action: "sts:AssumeRole"
+      Path: "/"
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonAPIGatewayPushToCloudWatchLogs"
+
+  LoansApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: !Sub "loans-api-${Stage}"
+      StageName: !Ref Stage
+      MethodSettings:
+        - LoggingLevel: INFO
+          ResourcePath: '/*'
+          HttpMethod: '*'
+      TracingEnabled: true
+      Auth:
+        Authorizers:
+          CognitoAuth:
+            # Shared user pool: borrowers authenticate against the same pool as books-api,
+            # so the JWT 'sub' claim identifies the same borrower across both services.
+            UserPoolArn: !Ref CognitoUserPoolArn
+        DefaultAuthorizer: CognitoAuth
+
+  CreateLoan:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Format: cjs
+        Minify: true
+        Target: "es2020"
+        Sourcemap: false
+        EntryPoints:
+          - create-loan.ts
+    Properties:
+      FunctionName: !Sub '${Stage}-loans-create'
+      CodeUri: src/handlers/
+      Handler: create-loan.handler
+      Environment:
+        Variables:
+          TABLE: !Ref LoansTable
+          BOOKS_API_BASE_URL: !Ref BooksApiBaseUrl
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref LoansTable
+      Events:
+        ApiEvent:
+          Type: Api
+          Properties:
+            Path: /loans
+            Method: post
+            RestApiId:
+              Ref: LoansApi
+
+  GetLoansByUser:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Format: cjs
+        Minify: true
+        Target: "es2020"
+        Sourcemap: false
+        EntryPoints:
+          - get-loans.ts
+    Properties:
+      FunctionName: !Sub '${Stage}-loans-get-by-user'
+      CodeUri: src/handlers/
+      Handler: get-loans.handler
+      Environment:
+        Variables:
+          TABLE: !Ref LoansTable
+      Policies:
+        - DynamoDBReadPolicy:
+            TableName: !Ref LoansTable
+      Events:
+        ApiEvent:
+          Type: Api
+          Properties:
+            Path: /loans/{userId}
+            Method: get
+            RestApiId:
+              Ref: LoansApi
+
+  LoansTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: !Sub '${Stage}-loans'
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: loanId
+          AttributeType: S
+        - AttributeName: bookId
+          AttributeType: S
+        - AttributeName: userId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: loanId
+          KeyType: HASH
+      GlobalSecondaryIndexes:
+        - IndexName: bookId-index
+          KeySchema:
+            - AttributeName: bookId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+        - IndexName: userId-index
+          KeySchema:
+            - AttributeName: userId
+              KeyType: HASH
+          Projection:
+            ProjectionType: ALL
+      SSESpecification:
+        SSEEnabled: true
+      Tags:
+        - Key: project
+          Value: my-project
+        - Key: environment
+          Value: !Ref Stage
+
+Outputs:
+  ApiEndpoint:
+    Description: "Loans API endpoint"
+    Value: !Sub "https://${LoansApi}.execute-api.${AWS::Region}.amazonaws.com/${Stage}/"
+  LoansTable:
+    Description: "DynamoDB table storing loans"
+    Value: !Ref LoansTable
