@@ -35,7 +35,7 @@ condition, so the inventory reflects reality.
 
 #### Acceptance Criteria
 
-1. The system SHALL expose `PATCH /loans/{loanId}/return` requiring the shared Cognito
+1. The system SHALL expose `PATCH /returns/{loanId}` requiring the shared Cognito
    authorizer. The caller SHALL be identified by the JWT `sub`.
 2. The body SHALL be `{ condition }` where `condition` ∈ `OK | DAMAGED`. A missing/invalid
    body SHALL return `400`.

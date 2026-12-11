@@ -2,14 +2,14 @@
 
 ## Overview
 
-Add a loan lifecycle and `PATCH /loans/{loanId}/return`. A damaged return transitions the
+Add a loan lifecycle and `PATCH /returns/{loanId}`. A damaged return transitions the
 loan to `RETURNED_DAMAGED` and emits a `BookQuarantineRequested` event to the shared
 EventBridge bus. The book-quarantine reaction happens asynchronously in books-api.
 
 ## Architecture
 
 ```
-PATCH /loans/{loanId}/return { condition } (Cognito)
+PATCH /returns/{loanId} { condition } (Cognito)
    │ caller sub
    ├─ Get loan; 404 if missing; 403 if not caller's; 409 if status != ACTIVE
    ├─ Conditional UpdateItem (status=ACTIVE -> RETURNED | RETURNED_DAMAGED, set returnedAt)
@@ -37,7 +37,7 @@ export class EventsClient {
 
 Injectable (like `BooksClient`) so unit tests stub it / use `aws-sdk-client-mock`.
 
-### `src/handlers/return-loan.ts` (new) — PATCH /loans/{loanId}/return
+### `src/handlers/return-loan.ts` (new) — PATCH /returns/{loanId}
 1. `callerSub` from JWT (401 if absent); `loanId` from path (400 if absent).
 2. Parse body; `condition ∈ {OK, DAMAGED}` else 400.
 3. `GetItem` loan. 404 if missing. 403 if `userId != callerSub`.
@@ -90,7 +90,7 @@ No key/GSI change → no table resource change beyond nothing (schemaless attrib
   here and export its name (see Decisions). Chosen: **parameter** `QuarantineEventBusArn`
   + `QuarantineEventBusName`, so the bus is owned/created by books-api (the consumer owns
   the rule) and both services reference it. The producer only needs PutEvents.
-- Add `ReturnLoan` function → `PATCH /loans/{loanId}/return`, env `TABLE`,
+- Add `ReturnLoan` function → `PATCH /returns/{loanId}`, env `TABLE`,
   `EVENT_BUS_NAME`; policies: `DynamoDBCrudPolicy` on LoansTable + a scoped
   `events:PutEvents` statement on the bus ARN.
 
@@ -116,3 +116,8 @@ PutEvents; not ACTIVE → 409 (no event); missing → 404; not caller's → 403;
   event is a logged, recoverable inconsistency rather than a user-facing error. Stricter
   "return 502 on emit failure" was considered and rejected to avoid making a successful
   return look failed.
+- **Route is `PATCH /returns/{loanId}`, not `/loans/{loanId}/return`:** API Gateway forbids
+  two different path-variable names ({userId} for the existing `GET /loans/{userId}` and
+  {loanId}) as siblings directly under `/loans/`. Placing the return action under its own
+  `/returns/` collection avoids the sibling-variable conflict. (Caught at deploy — unit
+  tests and `sam build` do not detect this API Gateway constraint.)
