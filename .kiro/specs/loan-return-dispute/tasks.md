@@ -13,7 +13,7 @@ Scoped to loans-api. Producer of the `BookQuarantineRequested` event.
   - _Requirements: 3.1, 3.2, 4.1, 4.4_
 
 - [x] 3. Return endpoint (`return-loan.ts`)
-  - `PATCH /loans/{loanId}/return { condition }`; authz (401/403), validation (400),
+  - `PATCH /returns/{loanId} { condition }`; authz (401/403), validation (400),
     conditional transition ACTIVE → RETURNED | RETURNED_DAMAGED (409 if not ACTIVE, 404 if
     missing), set `returnedAt`; emit event on DAMAGED (after commit); 200 even if emit fails
     (logged).
@@ -21,7 +21,7 @@ Scoped to loans-api. Producer of the `BookQuarantineRequested` event.
 
 - [x] 4. Wire into template.yml
   - `QuarantineEventBusName` + `QuarantineEventBusArn` parameters (bus owned by books-api).
-  - `ReturnLoan` function → `PATCH /loans/{loanId}/return`; env `TABLE`, `EVENT_BUS_NAME`;
+  - `ReturnLoan` function → `PATCH /returns/{loanId}`; env `TABLE`, `EVENT_BUS_NAME`;
     `DynamoDBCrudPolicy` + scoped `events:PutEvents` on the bus ARN.
   - _Requirements: 4.2_
 

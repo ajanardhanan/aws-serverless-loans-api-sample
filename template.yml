@@ -176,7 +176,7 @@ Resources:
         ApiEvent:
           Type: Api
           Properties:
-            Path: /loans/{loanId}/return
+            Path: /returns/{loanId}
             Method: patch
             RestApiId:
               Ref: LoansApi
