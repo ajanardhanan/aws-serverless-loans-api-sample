@@ -2,10 +2,11 @@
 // SPDX-License-Identifier: MIT-0
 
 import { APIGatewayProxyResult } from 'aws-lambda';
-import { DynamoDBClient, DynamoDBClientConfig, PutItemCommand } from '@aws-sdk/client-dynamodb';
+import { DynamoDBClient, DynamoDBClientConfig, PutItemCommand, QueryCommand } from '@aws-sdk/client-dynamodb';
 import * as AWSXRay from 'aws-xray-sdk-core';
 import { v4 as uuidv4 } from 'uuid';
 import { BooksClient } from './books-client';
+import { evaluateEligibility, messageFor } from './eligibility';
 
 const ddbOptions: DynamoDBClientConfig = {};
 
@@ -61,6 +62,31 @@ async function handler(event: any, deps?: { booksClient?: BooksClient }): Promis
     return json(400, { message: 'A non-empty "bookId" field is required' });
   }
 
+  const tableName = process.env.TABLE || 'loans';
+
+  // --- eligibility gate (before any books-api call) ---
+  // One GSI query serves both rules: active-loan count and unpaid fines.
+  // NOTE: the count is a best-effort read-based gate, not an atomic lock — see the spec's
+  // "Concurrency / TOCTOU" section. Two simultaneous creates from the same borrower could
+  // each pass and briefly exceed the limit; accepted trade-off for this service.
+  const maxActive = parseInt(process.env.MAX_ACTIVE_LOANS || '3', 10);
+  try {
+    const { Items } = await ddbClient.send(new QueryCommand({
+      TableName: tableName,
+      IndexName: 'userId-index',
+      KeyConditionExpression: 'userId = :u',
+      ExpressionAttributeValues: { ':u': { S: userId } }
+    }));
+    const loans = (Items ?? []).map(i => ({ status: i['status']?.S, finePaid: i['finePaid']?.BOOL }));
+    const elig = evaluateEligibility(loans, maxActive);
+    if (!elig.ok) {
+      return json(403, { message: messageFor(elig.reason), reason: elig.reason });
+    }
+  } catch (e) {
+    console.error('Failed to evaluate borrower eligibility', e);
+    return { statusCode: 500, headers: {}, body: '' };
+  }
+
   const authorization: string = event?.headers?.Authorization || event?.headers?.authorization || '';
   const booksClient = deps?.booksClient ?? new BooksClient(process.env.BOOKS_API_BASE_URL || '', authorization);
 
@@ -94,7 +120,7 @@ async function handler(event: any, deps?: { booksClient?: BooksClient }): Promis
   const checkedOutAt = new Date().toISOString();
   try {
     await ddbClient.send(new PutItemCommand({
-      TableName: process.env.TABLE || 'loans',
+      TableName: tableName,
       Item: {
         loanId: { S: loanId },
         bookId: { S: bookId },

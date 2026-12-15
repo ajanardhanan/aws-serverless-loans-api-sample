@@ -102,6 +102,7 @@ Resources:
         Variables:
           TABLE: !Ref LoansTable
           BOOKS_API_BASE_URL: !Ref BooksApiBaseUrl
+          MAX_ACTIVE_LOANS: '3'
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref LoansTable
@@ -177,6 +178,36 @@ Resources:
           Type: Api
           Properties:
             Path: /returns/{loanId}
+            Method: patch
+            RestApiId:
+              Ref: LoansApi
+
+  PayFine:
+    Type: AWS::Serverless::Function
+    Metadata:
+      BuildMethod: esbuild
+      BuildProperties:
+        Format: cjs
+        Minify: true
+        Target: "es2020"
+        Sourcemap: false
+        EntryPoints:
+          - fine.ts
+    Properties:
+      FunctionName: !Sub '${Stage}-loans-pay-fine'
+      CodeUri: src/handlers/
+      Handler: fine.handler
+      Environment:
+        Variables:
+          TABLE: !Ref LoansTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref LoansTable
+      Events:
+        ApiEvent:
+          Type: Api
+          Properties:
+            Path: /fines/{loanId}
             Method: patch
             RestApiId:
               Ref: LoansApi
