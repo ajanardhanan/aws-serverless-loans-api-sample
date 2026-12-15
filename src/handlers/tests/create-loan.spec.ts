@@ -3,7 +3,7 @@
 
 import * as chai from 'chai';
 import { mockClient } from 'aws-sdk-client-mock';
-import { DynamoDBClient, PutItemCommand } from '@aws-sdk/client-dynamodb';
+import { DynamoDBClient, PutItemCommand, QueryCommand } from '@aws-sdk/client-dynamodb';
 import { BooksClient, GetBookResult, PatchStatusResult } from '../books-client';
 
 const expect = chai.expect;
@@ -49,7 +49,11 @@ const availableBook = (): GetBookResult => ({
 describe('create-loan handler', () => {
   const ddbMock = mockClient(DynamoDBClient);
 
-  beforeEach(() => ddbMock.reset());
+  beforeEach(() => {
+    ddbMock.reset();
+    // Default: borrower is eligible (no existing loans). Individual tests override.
+    ddbMock.on(QueryCommand).resolves({ Items: [] });
+  });
 
   it('creates a loan when the book is AVAILABLE (happy path)', async () => {
     ddbMock.on(PutItemCommand).resolves({});
@@ -132,5 +136,36 @@ describe('create-loan handler', () => {
     const response = await handler(buildEvent('book-1'), { booksClient: books });
     expect(response.statusCode).to.equal(502);
     expect(books.patchCalls).to.have.length(0);
+  });
+
+  it('returns 403 MAX_ACTIVE_LOANS and does not touch books-api when at the limit', async () => {
+    ddbMock.on(QueryCommand).resolves({
+      Items: [
+        { status: { S: 'ACTIVE' } },
+        { status: { S: 'ACTIVE' } },
+        { status: { S: 'ACTIVE' } }
+      ]
+    });
+    const books = new FakeBooksClient([], []);
+
+    const response = await handler(buildEvent('book-1'), { booksClient: books });
+
+    expect(response.statusCode).to.equal(403);
+    expect(JSON.parse(response.body).reason).to.equal('MAX_ACTIVE_LOANS');
+    expect(books.getCalls).to.have.length(0); // no books-api call
+    expect(ddbMock.commandCalls(PutItemCommand)).to.have.length(0); // no loan written
+  });
+
+  it('returns 403 UNPAID_FINES when the borrower has an unpaid fine', async () => {
+    ddbMock.on(QueryCommand).resolves({
+      Items: [{ status: { S: 'RETURNED_DAMAGED' } }]
+    });
+    const books = new FakeBooksClient([], []);
+
+    const response = await handler(buildEvent('book-1'), { booksClient: books });
+
+    expect(response.statusCode).to.equal(403);
+    expect(JSON.parse(response.body).reason).to.equal('UNPAID_FINES');
+    expect(books.getCalls).to.have.length(0);
   });
 });
