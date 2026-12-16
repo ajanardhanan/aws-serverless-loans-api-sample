@@ -17,8 +17,10 @@ export interface BookStatus {
   id: string;
   title: string;
   author: string;
-  status: 'AVAILABLE' | 'CHECKED_OUT';
+  status: 'AVAILABLE' | 'CHECKED_OUT' | 'QUARANTINED' | 'HOLD_PENDING_PICKUP';
   version: number;
+  heldFor?: string;
+  holdExpiresAt?: string;
 }
 
 export type GetBookResult =
@@ -30,6 +32,11 @@ export type PatchStatusResult =
   | { kind: 'ok' }
   | { kind: 'not-found' }
   | { kind: 'conflict' }
+  | { kind: 'error'; statusCode: number };
+
+export type ReleaseResult =
+  | { kind: 'ok' }
+  | { kind: 'not-found' }
   | { kind: 'error'; statusCode: number };
 
 export class BooksClient {
@@ -80,6 +87,38 @@ export class BooksClient {
       body: JSON.stringify({ status, expectedStatus })
     });
 
+    if (res.status === 200) return { kind: 'ok' };
+    if (res.status === 404) return { kind: 'not-found' };
+    if (res.status === 409) return { kind: 'conflict' };
+    return { kind: 'error', statusCode: res.status };
+  }
+
+  /**
+   * Return hook: ask books-api to reconcile the book after an OK return. books-api
+   * decides HOLD_PENDING_PICKUP (next in line) vs AVAILABLE based on its waitlist.
+   */
+  async releaseBook(bookId: string): Promise<ReleaseResult> {
+    const res = await fetch(`${this.baseUrl}books/${encodeURIComponent(bookId)}/release`, {
+      method: 'POST',
+      headers: { Authorization: this.authorization, 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    if (res.status === 200) return { kind: 'ok' };
+    if (res.status === 404) return { kind: 'not-found' };
+    return { kind: 'error', statusCode: res.status };
+  }
+
+  /**
+   * Claim a HOLD_PENDING_PICKUP book for the reserved user. books-api applies a
+   * conditional update requiring heldFor === claimant, so a non-held user (or an
+   * expired/already-claimed hold) yields 409.
+   */
+  async claimHold(bookId: string, claimant: string): Promise<PatchStatusResult> {
+    const res = await fetch(`${this.baseUrl}books/${encodeURIComponent(bookId)}/status`, {
+      method: 'PATCH',
+      headers: { Authorization: this.authorization, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'CHECKED_OUT', expectedStatus: 'HOLD_PENDING_PICKUP', claimant })
+    });
     if (res.status === 200) return { kind: 'ok' };
     if (res.status === 404) return { kind: 'not-found' };
     if (res.status === 409) return { kind: 'conflict' };

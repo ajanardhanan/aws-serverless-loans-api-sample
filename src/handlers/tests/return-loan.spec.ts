@@ -10,6 +10,7 @@ import {
   UpdateItemCommand
 } from '@aws-sdk/client-dynamodb';
 import { EventsClient, QuarantineRequest } from '../events-client';
+import { BooksClient, ReleaseResult } from '../books-client';
 
 const expect = chai.expect;
 
@@ -24,6 +25,19 @@ class FakeEventsClient extends EventsClient {
   async emitQuarantineRequested(req: QuarantineRequest): Promise<void> {
     this.emitted.push(req);
     if (this.failOnEmit) throw new Error('PutEvents failed');
+  }
+}
+
+/** Records releaseBook calls; optionally throws to simulate a release failure. */
+class FakeBooksClient extends BooksClient {
+  public releaseCalls: string[] = [];
+  constructor(private failOnRelease = false) {
+    super('http://unused/', 'Bearer test');
+  }
+  async releaseBook(bookId: string): Promise<ReleaseResult> {
+    this.releaseCalls.push(bookId);
+    if (this.failOnRelease) throw new Error('release failed');
+    return { kind: 'ok' };
   }
 }
 
@@ -48,14 +62,15 @@ describe('return-loan handler', () => {
 
   beforeEach(() => ddbMock.reset());
 
-  it('returns a damaged loan: RETURNED_DAMAGED + emits quarantine event', async () => {
+  it('returns a damaged loan: RETURNED_DAMAGED + emits quarantine event, NO release', async () => {
     ddbMock.on(GetItemCommand).resolves({ Item: activeLoanItem() });
     ddbMock.on(UpdateItemCommand).resolves({
       Attributes: { ...activeLoanItem(), status: { S: 'RETURNED_DAMAGED' }, returnedAt: { S: 'now' } }
     });
     const events = new FakeEventsClient();
+    const books = new FakeBooksClient();
 
-    const response = await handler(event('loan-1', 'DAMAGED'), { eventsClient: events });
+    const response = await handler(event('loan-1', 'DAMAGED'), { eventsClient: events, booksClient: books });
 
     expect(response.statusCode).to.equal(200);
     expect(JSON.parse(response.body).status).to.equal('RETURNED_DAMAGED');
@@ -63,20 +78,38 @@ describe('return-loan handler', () => {
     const req = events.emitted[0];
     expect(req).to.include({ bookId: 'book-1', loanId: 'loan-1', reason: 'RETURNED_DAMAGED', disputedBy: 'user-123' });
     expect(req.eventId).to.be.a('string');
+    // a damaged book must NOT be released to the next in line
+    expect(books.releaseCalls).to.have.length(0);
   });
 
-  it('returns an OK loan: RETURNED, no event emitted', async () => {
+  it('returns an OK loan: RETURNED, no event, and calls releaseBook', async () => {
     ddbMock.on(GetItemCommand).resolves({ Item: activeLoanItem() });
     ddbMock.on(UpdateItemCommand).resolves({
       Attributes: { ...activeLoanItem(), status: { S: 'RETURNED' }, returnedAt: { S: 'now' } }
     });
     const events = new FakeEventsClient();
+    const books = new FakeBooksClient();
 
-    const response = await handler(event('loan-1', 'OK'), { eventsClient: events });
+    const response = await handler(event('loan-1', 'OK'), { eventsClient: events, booksClient: books });
 
     expect(response.statusCode).to.equal(200);
     expect(JSON.parse(response.body).status).to.equal('RETURNED');
     expect(events.emitted).to.have.length(0);
+    // OK return hands the book to books-api to reconcile (next-in-line or AVAILABLE)
+    expect(books.releaseCalls).to.deep.equal(['book-1']);
+  });
+
+  it('still returns 200 on an OK return when releaseBook fails (eventual consistency)', async () => {
+    ddbMock.on(GetItemCommand).resolves({ Item: activeLoanItem() });
+    ddbMock.on(UpdateItemCommand).resolves({
+      Attributes: { ...activeLoanItem(), status: { S: 'RETURNED' }, returnedAt: { S: 'now' } }
+    });
+    const books = new FakeBooksClient(true); // release throws
+
+    const response = await handler(event('loan-1', 'OK'), { eventsClient: new FakeEventsClient(), booksClient: books });
+
+    expect(response.statusCode).to.equal(200);
+    expect(books.releaseCalls).to.deep.equal(['book-1']); // attempted
   });
 
   it('still returns 200 when the quarantine emit fails (eventual consistency)', async () => {
