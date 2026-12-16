@@ -12,6 +12,7 @@ import {
 import * as AWSXRay from 'aws-xray-sdk-core';
 import { v4 as uuidv4 } from 'uuid';
 import { EventsClient } from './events-client';
+import { BooksClient } from './books-client';
 
 const ddbOptions: DynamoDBClientConfig = {};
 
@@ -53,7 +54,7 @@ function toDto(item: Record<string, any>) {
  * (200) and the failure is logged — quarantine can be re-driven (eventual consistency,
  * RFC-2026-022 §5). The books-api consumer is idempotent.
  */
-async function handler(event: any, deps?: { eventsClient?: EventsClient }): Promise<APIGatewayProxyResult> {
+async function handler(event: any, deps?: { eventsClient?: EventsClient; booksClient?: BooksClient }): Promise<APIGatewayProxyResult> {
   const callerSub: string | undefined = event?.requestContext?.authorizer?.claims?.sub;
   if (!callerSub) {
     return json(401, { message: 'Unauthorized: missing caller identity' });
@@ -117,9 +118,12 @@ async function handler(event: any, deps?: { eventsClient?: EventsClient }): Prom
     return { statusCode: 500, headers: {}, body: '' };
   }
 
-  // Emit the quarantine event only for a damaged return, after the commit.
+  const bookId = updated['bookId'].S;
+  const authorization: string = event?.headers?.Authorization || event?.headers?.authorization || '';
+
   if (condition === 'DAMAGED') {
-    const bookId = updated['bookId'].S;
+    // A damaged book must NOT be handed to the next person — quarantine it instead.
+    // Emit the quarantine event after the commit (eventual consistency; idempotent consumer).
     const eventsClient = deps?.eventsClient ?? new EventsClient(process.env.EVENT_BUS_NAME || 'default');
     try {
       await eventsClient.emitQuarantineRequested({
@@ -131,8 +135,18 @@ async function handler(event: any, deps?: { eventsClient?: EventsClient }): Prom
         occurredAt: now
       });
     } catch (e) {
-      // Eventual consistency: loan is RETURNED_DAMAGED; quarantine can be re-driven.
       console.error('Failed to emit BookQuarantineRequested for loan', loanId, e);
+    }
+  } else {
+    // OK return: let books-api reconcile the book — reserve the next in line
+    // (HOLD_PENDING_PICKUP) if anyone is waiting, else make it AVAILABLE. The
+    // borrower's return already succeeded; a release failure is logged and the
+    // release can be re-driven (eventual consistency).
+    const booksClient = deps?.booksClient ?? new BooksClient(process.env.BOOKS_API_BASE_URL || '', authorization);
+    try {
+      await booksClient.releaseBook(bookId);
+    } catch (e) {
+      console.error('Failed to release book on return; not advanced for', bookId, e);
     }
   }
 

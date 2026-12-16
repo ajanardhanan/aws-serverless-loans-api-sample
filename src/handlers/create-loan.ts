@@ -90,7 +90,7 @@ async function handler(event: any, deps?: { booksClient?: BooksClient }): Promis
   const authorization: string = event?.headers?.Authorization || event?.headers?.authorization || '';
   const booksClient = deps?.booksClient ?? new BooksClient(process.env.BOOKS_API_BASE_URL || '', authorization);
 
-  // --- step 2: availability check ---
+  // --- step 2: read the book (also triggers lazy hold-expiry on the provider) ---
   const getResult = await booksClient.getBook(bookId);
   if (getResult.kind === 'not-found') {
     return json(404, { message: 'Book not found' });
@@ -98,21 +98,34 @@ async function handler(event: any, deps?: { booksClient?: BooksClient }): Promis
   if (getResult.kind === 'error') {
     return json(502, { message: 'Books API unavailable while checking availability' });
   }
-  if (getResult.book.status !== 'AVAILABLE') {
-    return json(409, { message: 'Book is already checked out' });
-  }
+  const book = getResult.book;
 
-  // --- step 3: reserve (atomic lock) ---
-  const patchResult = await booksClient.patchStatus(bookId, 'CHECKED_OUT', 'AVAILABLE');
-  if (patchResult.kind === 'not-found') {
-    return json(404, { message: 'Book not found' });
-  }
-  if (patchResult.kind === 'conflict') {
-    // Lost the race between the GET check and the PATCH — correct, atomic rejection.
+  // --- step 3: acquire the book, by path ---
+  // AVAILABLE  -> normal reserve (AVAILABLE -> CHECKED_OUT)
+  // HOLD_PENDING_PICKUP -> only the reserved user (heldFor) may claim it
+  // anything else (CHECKED_OUT / QUARANTINED) -> unavailable
+  let acquiredVia: 'reserve' | 'claim';
+  if (book.status === 'AVAILABLE') {
+    acquiredVia = 'reserve';
+    const patchResult = await booksClient.patchStatus(bookId, 'CHECKED_OUT', 'AVAILABLE');
+    if (patchResult.kind === 'not-found') return json(404, { message: 'Book not found' });
+    if (patchResult.kind === 'conflict') return json(409, { message: 'Book is already checked out' });
+    if (patchResult.kind === 'error') return json(502, { message: 'Books API unavailable while reserving the book' });
+  } else if (book.status === 'HOLD_PENDING_PICKUP') {
+    if (book.heldFor !== userId) {
+      return json(409, { message: 'Book is reserved for another borrower' });
+    }
+    acquiredVia = 'claim';
+    const claimResult = await booksClient.claimHold(bookId, userId);
+    if (claimResult.kind === 'not-found') return json(404, { message: 'Book not found' });
+    if (claimResult.kind === 'conflict') {
+      // The hold expired or was already claimed between the GET and the claim.
+      return json(409, { message: 'This hold is no longer available' });
+    }
+    if (claimResult.kind === 'error') return json(502, { message: 'Books API unavailable while claiming the hold' });
+  } else {
+    // CHECKED_OUT or QUARANTINED
     return json(409, { message: 'Book is already checked out' });
-  }
-  if (patchResult.kind === 'error') {
-    return json(502, { message: 'Books API unavailable while reserving the book' });
   }
 
   // --- step 4: persist loan ---
@@ -131,11 +144,17 @@ async function handler(event: any, deps?: { booksClient?: BooksClient }): Promis
       ConditionExpression: 'attribute_not_exists(loanId)'
     }));
   } catch (e) {
-    // --- step 5: compensation — release the reservation we just acquired ---
+    // --- step 5: compensation — undo the acquisition we just made ---
+    // Reserve path: put the book back to AVAILABLE.
+    // Claim path: call release so books-api re-runs "next in line vs AVAILABLE"
+    // (making it AVAILABLE would wrongly drop a contended book's queue).
     try {
-      await booksClient.patchStatus(bookId, 'AVAILABLE', 'CHECKED_OUT');
+      if (acquiredVia === 'claim') {
+        await booksClient.releaseBook(bookId);
+      } else {
+        await booksClient.patchStatus(bookId, 'AVAILABLE', 'CHECKED_OUT');
+      }
     } catch {
-      // Best-effort compensation; log and continue to error response.
       console.error('Compensation failed: book', bookId, 'may remain CHECKED_OUT');
     }
     console.error('Failed to persist loan; attempted compensation', e);
