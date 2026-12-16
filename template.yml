@@ -164,6 +164,7 @@ Resources:
         Variables:
           TABLE: !Ref LoansTable
           EVENT_BUS_NAME: !Ref QuarantineEventBusName
+          BOOKS_API_BASE_URL: !Ref BooksApiBaseUrl
       Policies:
         - DynamoDBCrudPolicy:
             TableName: !Ref LoansTable
