@@ -50,3 +50,58 @@ export function messageFor(reason: EligibilityReason): string {
       return 'Borrower has unpaid fines that must be settled before borrowing';
   }
 }
+
+// =============================================================================
+// LIB-208: Scheduled Recall & Branch Maintenance Closure (Forced Early Return + Bulk Due-Date Extension (aws-serverless-loans-api-sample)
+// =============================================================================
+export interface LIB208PolicyInput {
+  correlationId: string;
+  sandboxId?: string;
+  overdueDays?: number;
+  fineCents?: number;
+  damaged?: boolean;
+  holdExpired?: boolean;
+  memberId?: string;
+  bookId?: string;
+}
+
+export interface LIB208PolicyResult {
+  ok: boolean;
+  epicKey: string;
+  repo: string;
+  action: string;
+  assessedFineCents: number;
+  suspendMember: boolean;
+  quarantineBook: boolean;
+  sandboxId: string;
+  propagatedHeaders: Record<string, string>;
+}
+
+export function evaluateLIB208Policy(input: LIB208PolicyInput): LIB208PolicyResult {
+  if (!input.correlationId || !input.correlationId.trim()) {
+    throw new Error('Missing required idempotency correlationId');
+  }
+  const overdueDays = Math.max(0, Number(input.overdueDays ?? 0));
+  const assessedFineCents = Number(input.fineCents ?? (input.damaged ? 1500 : overdueDays * 500));
+  const suspendMember = assessedFineCents >= 1000;
+  const quarantineBook = Boolean(input.damaged);
+  const action = quarantineBook
+    ? 'QUARANTINE_AND_NOTIFY'
+    : input.holdExpired
+      ? 'EXPIRE_WAITLIST_HOLD'
+      : suspendMember
+        ? 'ESCALATE_FINE_AND_SUSPEND'
+        : 'RECORD_STANDARD_EVENT';
+
+  return {
+    ok: true,
+    epicKey: 'LIB-208',
+    repo: 'aws-serverless-loans-api-sample',
+    action,
+    assessedFineCents,
+    suspendMember,
+    quarantineBook,
+    sandboxId: input.sandboxId ?? 'baseline',
+    propagatedHeaders: input.sandboxId ? { baggage: `sandbox-id=${input.sandboxId}` } : {},
+  };
+}
