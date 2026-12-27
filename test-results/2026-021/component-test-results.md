@@ -7,13 +7,13 @@
 | **Source Modified** | `src/handlers/eligibility.ts` |
 | **Component Test File** | `tests/component/2026-021.component.test.ts` |
 | **DryDock Sandbox** | `2026-021` (https://drydock-deploy-platform-421581751516.us-central1.run.app) |
-| **Executed At** | 2026-12-27T01:21:40.098Z |
-| **Result** | **0 Passed / 1 Failed** (205ms) |
+| **Executed At** | 2026-12-27T01:22:42.504Z |
+| **Result** | **0 Passed / 1 Failed** (178ms) |
 
 ## Executed Test Cases
 | Suite | Test Case | Status | Duration |
 |---|---|---|---|
-| Component Test (node --test) | aws-serverless-loans-api-sample: tests/component/2026-021.component.test.ts | **FAIL** | 205ms |
+| Component Test (node --test) | aws-serverless-loans-api-sample: tests/component/2026-021.component.test.ts | **FAIL** | 178ms |
 
 ## Raw `node --test` Runner Output
 ```text
@@ -21,7 +21,7 @@ node:internal/modules/run_main:107
     triggerUncaughtException(
     ^
 
-/tmp/sdd-repo-aws-serverless-loans-api-sample-1798334505263-c4f0/src/handlers/eligibility.ts:112
+/tmp/sdd-repo-aws-serverless-loans-api-sample-1798334567773-b45c/src/handlers/eligibility.ts:112
 // =============================================================================
 export interface 2026021PolicyInput {
        ^^^^^^^^^
@@ -42,7 +42,7 @@ SyntaxError [ERR_INVALID_TYPESCRIPT_SYNTAX]: Expected '{', got 'interface'
 }
 
 Node.js v24.24.0
-✖ /tmp/sdd-repo-aws-serverless-loans-api-sample-1798334505263-c4f0/tests/component/2026-021.component.test.ts (131.584763ms)
+✖ /tmp/sdd-repo-aws-serverless-loans-api-sample-1798334567773-b45c/tests/component/2026-021.component.test.ts (115.40221ms)
 ℹ tests 1
 ℹ suites 0
 ℹ pass 0
@@ -50,11 +50,11 @@ Node.js v24.24.0
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 142.365806
+ℹ duration_ms 125.580843
 
 ✖ failing tests:
 
 test at tests/component/2026-021.component.test.ts:1:1
-✖ /tmp/sdd-repo-aws-serverless-loans-api-sample-1798334505263-c4f0/tests/component/2026-021.component.test.ts (131.584763ms)
+✖ /tmp/sdd-repo-aws-serverless-loans-api-sample-1798334567773-b45c/tests/component/2026-021.component.test.ts (115.40221ms)
   'test failed'
 ```
