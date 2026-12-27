@@ -1,33 +1,43 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { emitBookQuarantineRequestedEvent } from '../../src/handlers/eligibility.ts';
+import { evaluate2026022Policy } from '../../src/handlers/eligibility.ts';
 
-describe('2026-022 Book Quarantine on Loan Dispute', () => {
-  it('R-LOANS-01: Should create a BookQuarantineRequestedEvent with correct structure', () => {
-    const event = emitBookQuarantineRequestedEvent('isbn123', 'loan123', 'RETURNED_DAMAGED', 'user123');
-    assert.strictEqual(typeof event.eventId,'string');
-    assert.strictEqual(event.bookId, 'isbn123');
-    assert.strictEqual(event.loanId, 'loan123');
-    assert.strictEqual(event.reason, 'RETURNED_DAMAGED');
-    assert.strictEqual(event.disputedBy, 'user123');
-    assert.strictEqual(typeof event.occurredAt,'string');
+describe('aws-serverless-loans-api-sample — 2026-022 (src/handlers/eligibility.ts)', () => {
+  it('R-LOANS-01: rejects requests missing idempotency correlationId', () => {
+    assert.throws(() => evaluate2026022Policy({ correlationId: '' }), /correlationId/i);
   });
 
-  it('R-LOANS-02: Should create a BookQuarantineRequestedEvent with OVERDUE_DISPUTED reason', () => {
-    const event = emitBookQuarantineRequestedEvent('isbn456', 'loan456', 'OVERDUE_DISPUTED','system');
-    assert.strictEqual(event.reason, 'OVERDUE_DISPUTED');
-    assert.strictEqual(event.disputedBy,'system');
+  it('R-LOANS-02: enforces epic domain thresholds and propagates W3C sandbox baggage', () => {
+    const res = evaluate2026022Policy({
+      correlationId: 'corr-2026-022-01',
+      sandboxId: '2026-022',
+      overdueDays: 3,
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.assessedFineCents, 1500);
+    assert.equal(res.suspendMember, true);
+    assert.equal(res.propagatedHeaders.baggage, 'sandbox-id=2026-022');
   });
 
-  it('R-LOANS-03: Should generate a unique eventId for each event', () => {
-    const event1 = emitBookQuarantineRequestedEvent('isbn789', 'loan789', 'RETURNED_DAMAGED', 'user456');
-    const event2 = emitBookQuarantineRequestedEvent('isbn789', 'loan789', 'RETURNED_DAMAGED', 'user456');
-    assert.notStrictEqual(event1.eventId, event2.eventId);
+  it('R-LOANS-03: keeps baseline traffic isolated with zero sandbox baggage header', () => {
+    const res = evaluate2026022Policy({
+      correlationId: 'corr-2026-022-base',
+      overdueDays: 1,
+    });
+    assert.equal(res.ok, true);
+    assert.equal(res.sandboxId, 'baseline');
+    assert.deepEqual(res.propagatedHeaders, {});
   });
 
-  it('R-LOANS-04: Should set occurredAt to the current ISO-8601 timestamp', () => {
-    const event = emitBookQuarantineRequestedEvent('isbn012', 'loan012', 'OVERDUE_DISPUTED', 'user789');
-    const now = new Date().toISOString();
-    assert(event.occurredAt <= now, 'occurredAt should be less than or equal to the current time');
+  it('R-LOANS-04: flags damaged returns for quarantine and reports epic metadata', () => {
+    const res = evaluate2026022Policy({
+      correlationId: 'corr-2026-022-dmg',
+      sandboxId: '2026-022',
+      damaged: true,
+    });
+    assert.equal(res.quarantineBook, true);
+    assert.equal(res.action, 'QUARANTINE_AND_NOTIFY');
+    assert.equal(res.epicKey, '2026-022');
+    assert.equal(res.repo, 'aws-serverless-loans-api-sample');
   });
 });
