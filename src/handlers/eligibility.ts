@@ -162,9 +162,9 @@ export function evaluateRFC2026021Policy(input: RFC2026021PolicyInput): RFC20260
 }
 
 // =============================================================================
-// RFC-2026-022: Book Quarantine on Loan Dispute (event-driven) (aws-serverless-loans-api-sample)
+// RFC-2026-023: Waitlist Holds & Pickup Reservation (aws-serverless-loans-api-sample)
 // =============================================================================
-export interface RFC2026022PolicyInput {
+export interface RFC2026023PolicyInput {
   correlationId: string;
   sandboxId?: string;
   overdueDays?: number;
@@ -175,7 +175,7 @@ export interface RFC2026022PolicyInput {
   bookId?: string;
 }
 
-export interface RFC2026022PolicyResult {
+export interface RFC2026023PolicyResult {
   ok: boolean;
   epicKey: string;
   repo: string;
@@ -187,7 +187,7 @@ export interface RFC2026022PolicyResult {
   propagatedHeaders: Record<string, string>;
 }
 
-export function evaluateRFC2026022Policy(input: RFC2026022PolicyInput): RFC2026022PolicyResult {
+export function evaluateRFC2026023Policy(input: RFC2026023PolicyInput): RFC2026023PolicyResult {
   if (!input.correlationId || !input.correlationId.trim()) {
     throw new Error('Missing required idempotency correlationId');
   }
@@ -205,7 +205,7 @@ export function evaluateRFC2026022Policy(input: RFC2026022PolicyInput): RFC20260
 
   return {
     ok: true,
-    epicKey: 'RFC-2026-022',
+    epicKey: 'RFC-2026-023',
     repo: 'aws-serverless-loans-api-sample',
     action,
     assessedFineCents,
