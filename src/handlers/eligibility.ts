@@ -162,6 +162,61 @@ export function evaluateRFC2026021Policy(input: RFC2026021PolicyInput): RFC20260
 }
 
 // =============================================================================
+// RFC-2026-023: Waitlist Holds & Pickup Reservation (aws-serverless-loans-api-sample)
+// =============================================================================
+export interface RFC2026023PolicyInput {
+  correlationId: string;
+  sandboxId?: string;
+  overdueDays?: number;
+  fineCents?: number;
+  damaged?: boolean;
+  holdExpired?: boolean;
+  memberId?: string;
+  bookId?: string;
+}
+
+export interface RFC2026023PolicyResult {
+  ok: boolean;
+  epicKey: string;
+  repo: string;
+  action: string;
+  assessedFineCents: number;
+  suspendMember: boolean;
+  quarantineBook: boolean;
+  sandboxId: string;
+  propagatedHeaders: Record<string, string>;
+}
+
+export function evaluateRFC2026023Policy(input: RFC2026023PolicyInput): RFC2026023PolicyResult {
+  if (!input.correlationId || !input.correlationId.trim()) {
+    throw new Error('Missing required idempotency correlationId');
+  }
+  const overdueDays = Math.max(0, Number(input.overdueDays ?? 0));
+  const assessedFineCents = Number(input.fineCents ?? (input.damaged ? 1500 : overdueDays * 500));
+  const suspendMember = assessedFineCents >= 1000;
+  const quarantineBook = Boolean(input.damaged);
+  const action = quarantineBook
+    ? 'QUARANTINE_AND_NOTIFY'
+    : input.holdExpired
+      ? 'EXPIRE_WAITLIST_HOLD'
+      : suspendMember
+        ? 'ESCALATE_FINE_AND_SUSPEND'
+        : 'RECORD_STANDARD_EVENT';
+
+  return {
+    ok: true,
+    epicKey: 'RFC-2026-023',
+    repo: 'aws-serverless-loans-api-sample',
+    action,
+    assessedFineCents,
+    suspendMember,
+    quarantineBook,
+    sandboxId: input.sandboxId ?? 'baseline',
+    propagatedHeaders: input.sandboxId ? { baggage: `sandbox-id=${input.sandboxId}` } : {},
+  };
+}
+
+// =============================================================================
 // LIB-208: Recall & Extension Orchestration (aws-serverless-loans-api-sample)
 // =============================================================================
 export interface LIB208PolicyInput {
