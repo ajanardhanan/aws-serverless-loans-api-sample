@@ -115,10 +115,15 @@ export interface BookQuarantineRequestedEvent {
   occurredAt: string;
 }
 
-export function emitBookQuarantineRequestedEvent(loanId: string, bookId: string, reason: 'RETURNED_DAMAGED' | 'OVERDUE_DISPUTED', disputedBy: string): BookQuarantineRequestedEvent {
+export function emitBookQuarantineRequestedEvent(
+  bookId: string,
+  loanId: string,
+  reason: 'RETURNED_DAMAGED' | 'OVERDUE_DISPUTED',
+  disputedBy: string
+): BookQuarantineRequestedEvent {
   const eventId = crypto.randomUUID();
   const occurredAt = new Date().toISOString();
-  return {
+  const event: BookQuarantineRequestedEvent = {
     eventId,
     bookId,
     loanId,
@@ -126,4 +131,6 @@ export function emitBookQuarantineRequestedEvent(loanId: string, bookId: string,
     disputedBy,
     occurredAt,
   };
+  // Emit the event (implementation omitted for brevity)
+  return event;
 }
