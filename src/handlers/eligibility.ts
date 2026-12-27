@@ -105,3 +105,25 @@ export function evaluateLIB208Policy(input: LIB208PolicyInput): LIB208PolicyResu
     propagatedHeaders: input.sandboxId ? { baggage: `sandbox-id=${input.sandboxId}` } : {},
   };
 }
+
+export interface BookQuarantineRequestedEvent {
+  eventId: string;
+  bookId: string;
+  loanId: string;
+  reason: 'RETURNED_DAMAGED' | 'OVERDUE_DISPUTED';
+  disputedBy: string;
+  occurredAt: string;
+}
+
+export function emitBookQuarantineRequestedEvent(loanId: string, bookId: string, reason: 'RETURNED_DAMAGED' | 'OVERDUE_DISPUTED', disputedBy: string): BookQuarantineRequestedEvent {
+  const eventId = crypto.randomUUID();
+  const occurredAt = new Date().toISOString();
+  return {
+    eventId,
+    bookId,
+    loanId,
+    reason,
+    disputedBy,
+    occurredAt,
+  };
+}
