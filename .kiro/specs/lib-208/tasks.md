@@ -1,4 +1,4 @@
-# Tasks — LIB-208: Scheduled Recall & Branch Maintenance Closure (Forced Early Return + Bulk Due-Date Extension
+# Tasks — LIB-208: Recall & Extension Orchestration
 > Repository: `ajanardhanan/aws-serverless-loans-api-sample` | Linked RFC: `RFC-LIB-208-v1`
 
 ## Implementation & Verification Checklist
