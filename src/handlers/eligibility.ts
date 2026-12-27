@@ -106,57 +106,30 @@ export function evaluateLIB208Policy(input: LIB208PolicyInput): LIB208PolicyResu
   };
 }
 
-// =============================================================================
-// 2026-022: Book Quarantine on Loan Dispute (event-driven) (aws-serverless-loans-api-sample)
-// =============================================================================
-export interface 2026022PolicyInput {
-  correlationId: string;
-  sandboxId?: string;
-  overdueDays?: number;
-  fineCents?: number;
-  damaged?: boolean;
-  holdExpired?: boolean;
-  memberId?: string;
-  bookId?: string;
+export interface BookQuarantineRequestedEvent {
+  eventId: string;
+  bookId: string;
+  loanId: string;
+  reason: 'RETURNED_DAMAGED' | 'OVERDUE_DISPUTED';
+  disputedBy: string;
+  occurredAt: string;
 }
 
-export interface 2026022PolicyResult {
-  ok: boolean;
-  epicKey: string;
-  repo: string;
-  action: string;
-  assessedFineCents: number;
-  suspendMember: boolean;
-  quarantineBook: boolean;
-  sandboxId: string;
-  propagatedHeaders: Record<string, string>;
-}
+export function emitBookQuarantineRequestedEvent(loanId: string, bookId: string, reason: 'RETURNED_DAMAGED' | 'OVERDUE_DISPUTED', disputedBy: string): BookQuarantineRequestedEvent {
+  const eventId = crypto.randomUUID();
+  const occurredAt = new Date().toISOString();
 
-export function evaluate2026022Policy(input: 2026022PolicyInput): 2026022PolicyResult {
-  if (!input.correlationId || !input.correlationId.trim()) {
-    throw new Error('Missing required idempotency correlationId');
-  }
-  const overdueDays = Math.max(0, Number(input.overdueDays ?? 0));
-  const assessedFineCents = Number(input.fineCents ?? (input.damaged ? 1500 : overdueDays * 500));
-  const suspendMember = assessedFineCents >= 1000;
-  const quarantineBook = Boolean(input.damaged);
-  const action = quarantineBook
-    ? 'QUARANTINE_AND_NOTIFY'
-    : input.holdExpired
-      ? 'EXPIRE_WAITLIST_HOLD'
-      : suspendMember
-        ? 'ESCALATE_FINE_AND_SUSPEND'
-        : 'RECORD_STANDARD_EVENT';
-
-  return {
-    ok: true,
-    epicKey: '2026-022',
-    repo: 'aws-serverless-loans-api-sample',
-    action,
-    assessedFineCents,
-    suspendMember,
-    quarantineBook,
-    sandboxId: input.sandboxId ?? 'baseline',
-    propagatedHeaders: input.sandboxId ? { baggage: `sandbox-id=${input.sandboxId}` } : {},
+  const event: BookQuarantineRequestedEvent = {
+    eventId,
+    bookId,
+    loanId,
+    reason,
+    disputedBy,
+    occurredAt,
   };
+
+  // Simulate emitting the event (in a real scenario, this would be sent to an event bus or queue)
+  console.log('Emitting BookQuarantineRequested event:', event);
+
+  return event;
 }
